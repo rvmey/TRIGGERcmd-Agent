@@ -28,7 +28,7 @@ var cp = require('child_process');
 var util = require('util');
 
 var fs = require('fs');
-var http = require('http');
+var https = require('https');
 var os = require('os');
 var path = require('path');
 const ChildProcess = require('child_process');
@@ -1417,42 +1417,118 @@ function updateAgent() {
     var messagecmd = path.resolve(__dirname, 'winupgrademessage.bat');
     ChildProcess.spawn(messagecmd, [], {detached: true, shell: true}); 
 
-    var file = path.join(datapath, 'TRIGGERcmdAgentSetup.exe')
-    download('http://s3.amazonaws.com/triggercmdagents/TRIGGERcmdAgentSetup.exe', file, function (err) {
-      if (err) { 
-        console.log(err)
-      } else {
-        var installer = path.join(datapath, 'TRIGGERcmdAgentSetup.exe');
-        console.log(installer);
-        ChildProcess.spawn(installer, [], {detached: true});
+    var installer = path.join(datapath, 'TRIGGERcmdAgentSetup.exe');
+    download(INSTALLER_URL, installer, function (err) {
+      if (err) {
+        return updateFailed('Download failed: ' + err);
       }
+      verifyInstallerSignature(installer, function (verr) {
+        if (verr) {
+          fs.unlink(installer, function () {});
+          return updateFailed('The downloaded installer failed signature verification and was deleted.\n\n' + verr);
+        }
+        console.log('Installer signature verified, starting ' + installer);
+        ChildProcess.spawn(installer, [], {detached: true});
+      });
+    });
+}
+
+// The installer must be fetched over TLS and carry a valid Authenticode
+// signature from TRIGGERcmd before it is executed.
+var INSTALLER_URL = 'https://agents.triggercmd.com/TRIGGERcmdAgentSetup.exe';
+var INSTALLER_SIGNER = 'TRIGGERcmd (VanderMey Consulting LLC)';
+
+function updateFailed(msg) {
+  console.log('Agent update aborted: ' + msg);
+  try {
+    electron.dialog.showErrorBox('TRIGGERcmd Agent update', 'The agent update was not installed.\n\n' + msg);
+  } catch (e) {}
+}
+
+// Pull a single RDN value (e.g. "O", "CN") out of an X.500 subject string.
+function getSubjectField(subject, field) {
+  var re = new RegExp('(?:^|,\\s*)' + field + '=("(?:[^"]|"")*"|[^,]*)');
+  var m = re.exec(subject || '');
+  if (!m) return null;
+  var v = m[1].trim();
+  if (v.charAt(0) === '"') v = v.slice(1, -1).replace(/""/g, '"');
+  return v;
+}
+
+// Verify the file's Authenticode signature with Windows' own trust checks
+// (chain to a trusted root, file hash matches) and pin the signer identity.
+function verifyInstallerSignature(file, cb) {
+  if (process.platform !== 'win32') {
+    return cb('Signature verification is only supported on Windows.');
+  }
+  var psExe = path.join(process.env.SystemRoot || 'C:\\Windows', 'System32', 'WindowsPowerShell', 'v1.0', 'powershell.exe');
+  // The path is passed via an environment variable so it is never parsed as PowerShell code.
+  var script =
+    "$ErrorActionPreference = 'Stop'; " +
+    "$s = Get-AuthenticodeSignature -LiteralPath $env:TRIGGERCMD_INSTALLER_PATH; " +
+    "$subj = ''; if ($s.SignerCertificate) { $subj = $s.SignerCertificate.Subject }; " +
+    "@{ Status = [string]$s.Status; Subject = $subj } | ConvertTo-Json -Compress";
+  var env = Object.assign({}, process.env, { TRIGGERCMD_INSTALLER_PATH: file });
+  ChildProcess.execFile(psExe, ['-NoProfile', '-NonInteractive', '-Command', script],
+    { env: env, windowsHide: true, timeout: 120000 }, function (err, stdout) {
+      if (err) return cb('Could not check signature: ' + err.message);
+      var result;
+      try {
+        result = JSON.parse(String(stdout).trim());
+      } catch (e) {
+        return cb('Could not parse signature check output.');
+      }
+      if (result.Status !== 'Valid') {
+        return cb('Signature status: ' + result.Status);
+      }
+      var org = getSubjectField(result.Subject, 'O');
+      var cn = getSubjectField(result.Subject, 'CN');
+      if (org !== INSTALLER_SIGNER || cn !== INSTALLER_SIGNER) {
+        return cb('Unexpected signer: ' + result.Subject);
+      }
+      cb(null);
     });
 }
 
 var download = function(url, dest, cb) {
+    var done = false;
+    function finish(err) {
+        if (done) return;
+        done = true;
+        if (!err) return cb(null);
+        // Close the handle before deleting so Windows can remove the partial file.
+        var remove = function () { fs.unlink(dest, function () { cb(err); }); };
+        if (file.closed) {
+            remove();
+        } else {
+            file.once('close', remove);
+            file.destroy();
+        }
+    }
+
     var file = fs.createWriteStream(dest);
-    var request = http.get(url, function(response) {
+    var request = https.get(url, function(response) {
 
         // check if response is success
         if (response.statusCode !== 200) {
-            return cb('Response status was ' + response.statusCode);
+            response.resume();
+            return finish('Response status was ' + response.statusCode);
         }
 
+        response.on('error', function (err) { finish(err.message); });
         response.pipe(file);
 
         file.on('finish', function() {
-            file.close(cb);  // close() is async, call cb after close completes.
+            file.close(function (err) { finish(err ? err.message : null); });
         });
     });
 
     // check for request error too
     request.on('error', function (err) {
-        fs.unlink(dest);
-        return cb(err.message);
+        finish(err.message);
     });
 
-    file.on('error', function(err) { // Handle errors
-        fs.unlink(dest); // Delete the file async. (But we don't check the result) 
-        return cb(err.message);
+    file.on('error', function(err) {
+        finish(err.message);
     });
 };
