@@ -1004,7 +1004,7 @@ function reportBack(token,computerid,cmdid,status,runId) {
   request(options, function (error, response, body) {
     if (!error && response.statusCode == 200) {
       var runid = JSON.parse(body).data.id;
-      console.log('Reported: Command Ran');
+      console.log('Reported: ' + status);
     } else {
       console.log(error);
 
