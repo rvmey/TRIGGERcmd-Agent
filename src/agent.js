@@ -579,7 +579,15 @@ function cmdMatches(onlinecmd, localcmd) {
       onlinecmd.voiceReply == localcmd.voiceReply &&
       onlinecmd.mcpToolDescription == localcmd.mcpToolDescription &&
       Boolean(onlinecmd.allowParams) == localallowParams &&
+      // Servers without returnOutput don't return it.  Comparing then would re-add the command every sync.
+      // isTrue, not Boolean: a server that stores unknown fields as sent would return the string "false".
+      (onlinecmd.returnOutput === undefined || isTrue(onlinecmd.returnOutput) == isTrue(localcmd.returnOutput)) &&
       (onlinecmd.icon || '') == (localcmd.icon || '');
+}
+
+// commands.json stores the UI's true/false choices as strings.
+function isTrue(value) {
+  return value === true || value === 'true';
 }
 
 // Decide which online commands to delete and which local commands to add.
@@ -726,7 +734,7 @@ function updateCmds(token,userid,computerid,startsocket) {
               syncLoop(plan.adds.length, function(loop){
                 setTimeout(function(){
                   var cmd = plan.adds[loop.iteration()];
-                  addCmd(cmd.trigger,cmd.voice,cmd.voiceReply,cmd.allowParams,cmd.mcpToolDescription,cmd.icon||'',token,userid,computerid, function () {
+                  addCmd(cmd.trigger,cmd.voice,cmd.voiceReply,cmd.allowParams,cmd.mcpToolDescription,cmd.icon||'',isTrue(cmd.returnOutput),token,userid,computerid, function () {
                     if (--pendingAdds === 0) {
                       finishSync(syncId);
                     }
@@ -776,14 +784,14 @@ function removeCmd(trigger,token,userid,computerid,done) {
   })
 }
 
-function addCmd(trigger,voice,voiceReply,allowParams,mcpToolDescription,icon,token,userid,computerid,done) {
+function addCmd(trigger,voice,voiceReply,allowParams,mcpToolDescription,icon,returnOutput,token,userid,computerid,done) {
   // Configure the request
 
   headers.Authorization = 'Bearer ' + token;
   options.headers = headers;
   options.url = urlprefix + '/api/command/save';
   options.method = 'POST';
-  options.form = {'name': trigger, 'computer': computerid, 'voice': voice, 'voiceReply': voiceReply, 'allowParams': allowParams, 'mcpToolDescription': mcpToolDescription, 'icon': icon || '' };
+  options.form = {'name': trigger, 'computer': computerid, 'voice': voice, 'voiceReply': voiceReply, 'allowParams': allowParams, 'mcpToolDescription': mcpToolDescription, 'icon': icon || '', 'returnOutput': returnOutput ? 'true' : 'false' };
 
   // Start the request
   request(options, function (error, response, body) {
@@ -795,6 +803,38 @@ function addCmd(trigger,voice,voiceReply,allowParams,mcpToolDescription,icon,tok
     }
     if (done) done();
   })
+}
+
+// How much of a command's stdout/stderr to keep.  Scripts may write any amount;
+// only the last OUTPUT_TAIL_BYTES of each stream are held in memory.
+var OUTPUT_TAIL_BYTES = 64 * 1024;
+
+function tailBuffer(maxBytes) {
+  var chunks = [];
+  var size = 0;
+  var truncated = 0;
+  return {
+    push: function (chunk) {
+      chunks.push(chunk);
+      size += chunk.length;
+      // Drop whole chunks only while what remains still covers maxBytes.
+      while (chunks.length > 1 && size - chunks[0].length >= maxBytes) {
+        var dropped = chunks.shift();
+        size -= dropped.length;
+        truncated += dropped.length;
+      }
+      if (size > maxBytes) {
+        var excess = size - maxBytes;
+        chunks[0] = chunks[0].subarray(excess);
+        size -= excess;
+        truncated += excess;
+      }
+    },
+    text: function () {
+      var body = Buffer.concat(chunks).toString();
+      return truncated ? '[' + truncated + ' earlier bytes truncated]\n' + body : body;
+    }
+  };
 }
 
 function triggerToCmdObj(cmds, trigger) {
@@ -824,8 +864,10 @@ function startSocket(token,computerid) {
         var cmdid = event.id;
         var params = event.params;
         var sender = event.sender;
-        var envVars = process.env;
-        
+        // Servers that support run IDs send one with each trigger.  It ties the run's status and result
+        // back to the request that triggered it.
+        var runId = (typeof event.runId === 'string' && /^[a-f0-9]{24}$/i.test(event.runId)) ? event.runId : null;
+
         console.log("triggercmd.com data:");
         console.log(event);
         var commands = JSON.parse(fs.readFileSync(datafile));
@@ -838,9 +880,18 @@ function startSocket(token,computerid) {
           if(actuallyConnected && sender == "Home Assistant") {
             console.log("Ignored duplicate trigger", trigger, "sent from Home Assistant via triggercmd.com because this agent is connected to Home Assistant directly.");
           } else {
-            envVars.TCMD_COMPUTER_ID=computerid;
-            envVars.TCMD_COMMAND_ID=cmdid;
-  
+            // A copy per run, so one run's IDs can't leak into another's environment.
+            var envVars = Object.assign({}, process.env, {
+              TCMD_COMPUTER_ID: computerid,
+              TCMD_COMMAND_ID: cmdid
+            });
+            if (runId) {
+              envVars.TCMD_RUN_ID = runId;
+            } else {
+              delete envVars.TCMD_RUN_ID;
+            }
+            var returnOutput = isTrue(cmdobj.returnOutput);
+
             if (cmdobj.allowParams && params) {
               if (cmdobj.offCommand && (params.trim().toLowerCase() == 'off')) {
                 var theCommand = cmdobj.offCommand;
@@ -859,20 +910,53 @@ function startSocket(token,computerid) {
             console.log('Running trigger: ' + trigger + '  Command: ' + theCommand);
             
             // Report that command started immediately
-            reportBack(token,computerid,cmdid,"Command ran");
-            
-            var ChildProcess = cp.exec(theCommand, {env: envVars}, (error, stdout, stderr) => {
-                console.log('stdout:', stdout);
-                console.log('stderr:', stderr);
-  
-                // Report error code asynchronously after command completes
-                if (error) {
-                  // Log any errors
-                  console.error('error:', error.message);
-                  console.error('error code:', error.code);
-                  var resultMessage = "Command exited with error code " + error.code;
-                  reportBack(token,computerid,cmdid,resultMessage);
+            reportBack(token,computerid,cmdid,"Command ran",runId);
+
+            // spawn with shell:true runs the command the same way cp.exec did (cmd.exe /d /s /c on
+            // Windows, /bin/sh -c elsewhere), but without exec's maxBuffer limit, which killed
+            // scripts that wrote more than 1 MB to stdout or stderr.  Only the tail is kept.
+            var stdoutTail = tailBuffer(OUTPUT_TAIL_BYTES);
+            var stderrTail = tailBuffer(OUTPUT_TAIL_BYTES);
+            var finished = false;
+            var child = cp.spawn(theCommand, [], {env: envVars, shell: true});
+
+            child.stdout.on('data', stdoutTail.push);
+            child.stderr.on('data', stderrTail.push);
+
+            // With returnOutput, the result goes first and the error report after it, so a waiter sees the
+            // output before it learns the command failed.
+            var finish = function (exitCode, output, errorOutput) {
+              var reportError = function () {
+                if (exitCode !== 0) {
+                  console.error('error code:', exitCode);
+                  reportBack(token,computerid,cmdid,"Command exited with error code " + exitCode,runId);
                 }
+              };
+              if (returnOutput) {
+                sendResult(io, token, computerid, cmdid, runId, output, errorOutput, exitCode, reportError);
+              } else {
+                reportError();
+              }
+            };
+
+            child.on('error', (err) => {
+              if (finished) return;
+              finished = true;
+              console.error('error:', err.message);
+              finish(err.code, '', err.message);
+            });
+
+            child.on('close', (code, signal) => {
+              if (finished) return;
+              finished = true;
+              var stdoutText = stdoutTail.text();
+              var stderrText = stderrTail.text();
+              console.log('stdout:', stdoutText);
+              console.log('stderr:', stderrText);
+
+              // stdout is the result.  stderr goes separately, so warnings and errors reach the caller
+              // without ending up in voice replies.
+              finish((code !== null) ? code : signal, stdoutText, stderrText);
             });
           }
 
@@ -905,13 +989,16 @@ function startSocket(token,computerid) {
 }
 
 
-function reportBack(token,computerid,cmdid,status) {
+function reportBack(token,computerid,cmdid,status,runId) {
 
   headers.Authorization = 'Bearer ' + token;
   options.headers = headers;
   options.url = urlprefix + '/api/run/save';
   options.method = 'POST';
   options.form = {'status': status, 'computer': computerid, 'command': cmdid };
+  if (runId) {
+    options.form.run_id = runId;
+  }
 
   // Start the request
   request(options, function (error, response, body) {
@@ -924,6 +1011,90 @@ function reportBack(token,computerid,cmdid,status) {
       console.log('Failed to report back that the trigger was received.');
     }
   })
+}
+
+// The most output sent back as a command's result.  The end is kept, since that's usually the answer.
+var RESULT_MAX_BYTES = 16 * 1024;
+// The most stderr sent with it.  Errors are usually short, and their end matters most.
+var STDERR_MAX_BYTES = 8 * 1024;
+// How long to wait for the server to acknowledge a result sent over the socket before trying HTTP.
+var RESULT_SOCKET_TIMEOUT_MS = 15000;
+
+function tailText(text, maxBytes) {
+  var buf = Buffer.from(text || '');
+  if (buf.length <= maxBytes) {
+    return buf.toString();
+  }
+  return '[' + (buf.length - maxBytes) + ' earlier bytes truncated]\n' + buf.subarray(buf.length - maxBytes).toString();
+}
+
+// Sends a command's output to the server as its result (stdout, plus stderr if there was any), over the
+// socket the agent already has open, or over HTTP if the socket isn't connected or the socket request
+// fails.  Calls done when finished.
+function sendResult(io, token, computerid, cmdid, runId, output, errorOutput, exitCode, done) {
+  var data = {
+    computer_id: computerid,
+    command_id: cmdid,
+    result: tailText(String(output || '').replace(/\s+$/, ''), RESULT_MAX_BYTES),
+    exit_code: String(exitCode)
+  };
+  var stderr = String(errorOutput || '').replace(/\s+$/, '');
+  if (stderr) {
+    data.stderr = tailText(stderr, STDERR_MAX_BYTES);
+  }
+  if (runId) {
+    data.run_id = runId;
+  }
+
+  var completed = false;
+  var complete = function (how) {
+    if (completed) return;
+    completed = true;
+    console.log('Sent the result of command ' + cmdid + how);
+    if (done) done();
+  };
+
+  var httpStarted = false;
+  var overHttp = function () {
+    if (httpStarted) return;
+    httpStarted = true;
+    var httpOptions = {
+      url: urlprefix + '/api/command/result',
+      method: 'POST',
+      headers: { 'User-Agent': headers['User-Agent'], 'Authorization': 'Bearer ' + token },
+      form: data
+    };
+    if (options.ca) {
+      httpOptions.ca = options.ca;
+    }
+    request(httpOptions, function (error, response) {
+      if (error || response.statusCode != 200) {
+        console.log('Failed to send the command result.', error || ('HTTP ' + response.statusCode));
+      }
+      complete(' over HTTP');
+    });
+  };
+
+  if (!io || !io.socket || !io.socket.isConnected()) {
+    return overHttp();
+  }
+
+  var socketTimer = setTimeout(function () {
+    if (completed) return;
+    console.log('No reply to the result sent over the socket.  Trying HTTP.');
+    overHttp();
+  }, RESULT_SOCKET_TIMEOUT_MS);
+
+  io.socket.post('/api/command/result', data, function (body, jwr) {
+    clearTimeout(socketTimer);
+    if (completed || httpStarted) return;
+    if (jwr && jwr.statusCode == 200) {
+      complete(' over the socket');
+    } else {
+      console.log('Sending the result over the socket failed (' + (jwr ? jwr.statusCode : 'no response') + ').  Trying HTTP.');
+      overHttp();
+    }
+  });
 }
 
 function cmdFileUpdated() {

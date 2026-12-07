@@ -32,7 +32,9 @@ module.exports = {
         "Voice/MCP Reply": "Voice/MCP Reply",
         "The old Alexa skills and MCP will say this back (optional)": "The old Alexa skills and MCP will say this back (optional)",
         "Icon": "Icon",
-        "Optional. Pick an emoji to identify this command.": "Optional. Pick an emoji to identify this command."
+        "Optional. Pick an emoji to identify this command.": "Optional. Pick an emoji to identify this command.",
+        "Return Output": "Return Output",
+        "Optional. Sends the command's output back when it finishes, so AI (MCP) can read it.": "Optional. Sends the command's output back when it finishes, so AI (MCP) can read it."
       }
     },
     pt: {
@@ -66,7 +68,9 @@ module.exports = {
         "Voice/MCP Reply": "Resposta de Voz/MCP",
         "The old Alexa skills and MCP will say this back (optional)": "Nas skills de conversação, Alexa dirá isso de volta (opcional)",
         "Icon": "Ícone",
-        "Optional. Pick an emoji to identify this command.": "Opcional. Escolha um emoji para identificar este comando."
+        "Optional. Pick an emoji to identify this command.": "Opcional. Escolha um emoji para identificar este comando.",
+        "Return Output": "Retornar Saída",
+        "Optional. Sends the command's output back when it finishes, so AI (MCP) can read it.": "Opcional. Envia a saída do comando quando ele termina, para que a IA (MCP) possa lê-la."
       }
     },
     es: {
@@ -100,7 +104,9 @@ module.exports = {
         "Voice/MCP Reply": "Respuesta de Voz/MCP",
         "The old Alexa skills and MCP will say this back (optional)": "En las skills de conversación, Alexa responderá esto (opcional)",
         "Icon": "Ícono",
-        "Optional. Pick an emoji to identify this command.": "Opcional. Elige un emoji para identificar este comando."
+        "Optional. Pick an emoji to identify this command.": "Opcional. Elige un emoji para identificar este comando.",
+        "Return Output": "Devolver Salida",
+        "Optional. Sends the command's output back when it finishes, so AI (MCP) can read it.": "Opcional. Envía la salida del comando cuando termina, para que la IA (MCP) pueda leerla."
       }
     },
     de: {
@@ -134,7 +140,9 @@ module.exports = {
         "Voice/MCP Reply": "Sprach-/MCP-Antwort",
         "The old Alexa skills and MCP will say this back (optional)": "In den Konversation skills wird Alexa dies erwidern (optional)",
         "Icon": "Symbol",
-        "Optional. Pick an emoji to identify this command.": "Optional. Wählen Sie ein Emoji, um diesen Befehl zu identifizieren."
+        "Optional. Pick an emoji to identify this command.": "Optional. Wählen Sie ein Emoji, um diesen Befehl zu identifizieren.",
+        "Return Output": "Ausgabe Zurückgeben",
+        "Optional. Sends the command's output back when it finishes, so AI (MCP) can read it.": "Optional. Sendet die Ausgabe des Befehls zurück, wenn er fertig ist, damit die KI (MCP) sie lesen kann."
       }
     },
     fr: {
@@ -168,7 +176,9 @@ module.exports = {
         "Voice/MCP Reply": "Réponse Vocale/MCP",
         "The old Alexa skills and MCP will say this back (optional)": "Dans les skills conversationnelles, Alexa vous répondra ceci (facultatif)",
         "Icon": "Icône",
-        "Optional. Pick an emoji to identify this command.": "Optionnel. Choisissez un emoji pour identifier cette commande."
+        "Optional. Pick an emoji to identify this command.": "Optionnel. Choisissez un emoji pour identifier cette commande.",
+        "Return Output": "Renvoyer la Sortie",
+        "Optional. Sends the command's output back when it finishes, so AI (MCP) can read it.": "Facultatif. Renvoie la sortie de la commande lorsqu'elle se termine, pour que l'IA (MCP) puisse la lire."
       }
     },
     it: {
@@ -202,7 +212,9 @@ module.exports = {
         "Voice/MCP Reply": "Risposta Vocale/MCP",
         "The old Alexa skills and MCP will say this back (optional)": "Nelle skills di conversazione, Alexa lo dirà (facoltativo)",
         "Icon": "Icona",
-        "Optional. Pick an emoji to identify this command.": "Opzionale. Scegli un emoji per identificare questo comando."
+        "Optional. Pick an emoji to identify this command.": "Opzionale. Scegli un emoji per identificare questo comando.",
+        "Return Output": "Restituisci Output",
+        "Optional. Sends the command's output back when it finishes, so AI (MCP) can read it.": "Opzionale. Invia l'output del comando quando termina, così l'IA (MCP) può leggerlo."
       }
     },
     jp: {
@@ -236,7 +248,9 @@ module.exports = {
         "Voice/MCP Reply": "音声/MCP応答",
         "The old Alexa skills and MCP will say this back (optional)": "会話型 skills では、Alexa がこれを言い返します (オプション)",
         "Icon": "アイコン",
-        "Optional. Pick an emoji to identify this command.": "オプション。このコマンドを識別する絵文字を選択してください。"
+        "Optional. Pick an emoji to identify this command.": "オプション。このコマンドを識別する絵文字を選択してください。",
+        "Return Output": "出力を返す",
+        "Optional. Sends the command's output back when it finishes, so AI (MCP) can read it.": "オプション。コマンドの終了時に出力を送り返し、AI (MCP) が読めるようにします。"
       }
     }
   },

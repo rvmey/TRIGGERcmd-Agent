@@ -7,4 +7,6 @@ fi
 
 TCMD_TOKEN=$(cat ~/.TRIGGERcmdData/token.tkn)
 
-curl -X POST https://www.triggercmd.com/api/command/result -H "Authorization: Bearer ${TCMD_TOKEN}" -H "content-type: multipart/form-data" -F computer_id=${TCMD_COMPUTER_ID} -F command_id=${TCMD_COMMAND_ID} -F result="${1}" >> ~/.TRIGGERcmdData/results.log
+# --form-string sends each value as-is.  With -F, a result starting with @ or < would upload a file.
+# TCMD_RUN_ID ties the result to the run that produced it.
+curl -X POST https://www.triggercmd.com/api/command/result -H "Authorization: Bearer ${TCMD_TOKEN}" -H "content-type: multipart/form-data" --form-string computer_id="${TCMD_COMPUTER_ID}" --form-string command_id="${TCMD_COMMAND_ID}" --form-string run_id="${TCMD_RUN_ID}" --form-string result="${1}" >>~/.TRIGGERcmdData/results.log

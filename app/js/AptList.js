@@ -3021,6 +3021,9 @@ var AptList = /*#__PURE__*/function (_React$Component) {
       } else {
         params = '';
       }
+      if (String(this.props.singleItem.returnOutput) == 'true') {
+        params += ' [output]';
+      }
       return /*#__PURE__*/React.createElement("li", {
         className: "pet-item media"
       }, /*#__PURE__*/React.createElement("div", {

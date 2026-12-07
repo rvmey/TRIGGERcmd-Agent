@@ -15,6 +15,7 @@ class AddAppointment extends React.Component {
     this.handleVoiceReplyChange = this.handleVoiceReplyChange.bind(this);
     this.handleAllowParamsChange = this.handleAllowParamsChange.bind(this);
     this.handleQuoteParamsChange = this.handleQuoteParamsChange.bind(this);
+    this.handleReturnOutputChange = this.handleReturnOutputChange.bind(this);
     this.handleMcpToolDescriptionChange = this.handleMcpToolDescriptionChange.bind(this);
     this.handleIconChange = this.handleIconChange.bind(this);
     this.toggleAptDisplay = this.toggleAptDisplay.bind(this);
@@ -53,6 +54,7 @@ class AddAppointment extends React.Component {
       voiceReply: this.inputVoiceReply.value,
       allowParams: this.inputAllowParams.value,
       quoteParams: this.inputQuoteParams.value,
+      returnOutput: this.inputReturnOutput.value,
       mcpToolDescription: this.inputMcpToolDescription.value,
       icon: this.state.icon || '',
     } //tempitems
@@ -67,6 +69,7 @@ class AddAppointment extends React.Component {
     this.inputVoiceReply.value = '';
     this.inputAllowParams.value = 'false';
     this.inputQuoteParams.value = 'false';
+    this.inputReturnOutput.value = 'false';
     this.inputMcpToolDescription.value = '';
     this.setState({ icon: '' });
   } //handleAdd
@@ -101,6 +104,10 @@ class AddAppointment extends React.Component {
 
   handleQuoteParamsChange(e) {
     this.props.onQuoteParamsChange(e.target.value);
+  }
+
+  handleReturnOutputChange(e) {
+    this.props.onReturnOutputChange(e.target.value);
   }
 
   handleMcpToolDescriptionChange(e) {
@@ -184,6 +191,16 @@ class AddAppointment extends React.Component {
                   <input type="text" className="form-control"
                     id="voiceReply"  ref={(ref) => this.inputVoiceReply = ref } placeholder={t('The old Alexa skills and MCP will say this back (optional)')} onChange={this.handleVoiceReplyChange} />
                   <button type="button" className="btn btn-link" onClick={this.voiceReplyInstructions} >{t('How to use Voice/MCP Reply field')}</button>
+                </div>
+              </div>
+              <div className="form-group">
+                <label className="col-sm-3 control-label" htmlFor="returnOutput">{t('Return Output')}</label>
+                <div className="col-sm-9">
+                  <select className="form-control" id="returnOutput"  ref={(ref) => this.inputReturnOutput = ref } onChange={this.handleReturnOutputChange} >
+                    <option>false</option>
+                    <option>true</option>
+                  </select>
+                  <small className="text-muted">{t("Optional. Sends the command's output back when it finishes, so AI (MCP) can read it.")}</small>
                 </div>
               </div>
               <div className="form-group">

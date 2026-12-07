@@ -220,6 +220,7 @@ class MainInterface extends React.Component {
     this.onVoiceReplyChange = this.onVoiceReplyChange.bind(this);
     this.onAllowParamsChange = this.onAllowParamsChange.bind(this);
     this.onQuoteParamsChange = this.onQuoteParamsChange.bind(this);
+    this.onReturnOutputChange = this.onReturnOutputChange.bind(this);
     this.onMcpToolDescriptionChange = this.onMcpToolDescriptionChange.bind(this);
     this.onIconChange = this.onIconChange.bind(this);
     this.changeItem = this.changeItem.bind(this);
@@ -248,6 +249,7 @@ class MainInterface extends React.Component {
       editVoiceReply: '',
       editAllowParams: false,
       editQuoteParams: false,
+      editReturnOutput: false,
       editMcpToolDescription: '',
       editIcon: '',
       editKey: null,
@@ -335,6 +337,7 @@ class MainInterface extends React.Component {
       editVoiceReply: item.voiceReply,
       editAllowParams: item.allowParams,
       editQuoteParams: item.quoteParams,
+      editReturnOutput: item.returnOutput,
       editMcpToolDescription: item.mcpToolDescription,
       editIcon: item.icon || '',
       editKey: item.mykey
@@ -383,6 +386,12 @@ class MainInterface extends React.Component {
     }); //setState
   }
 
+  onReturnOutputChange(value) {
+    this.setState({
+      editReturnOutput: value
+    }); //setState
+  }
+
   onMcpToolDescriptionChange(value) {
     this.setState({
       editMcpToolDescription: value
@@ -408,6 +417,7 @@ class MainInterface extends React.Component {
       voiceReply: this.state.editVoiceReply,
       allowParams: this.state.editAllowParams,
       quoteParams: this.state.editQuoteParams,
+      returnOutput: this.state.editReturnOutput,
       mcpToolDescription: this.state.editMcpToolDescription,
       icon: this.state.editIcon,
       mykey: item.mykey
@@ -563,6 +573,8 @@ class MainInterface extends React.Component {
             onVoiceChange = {this.onVoiceChange}
             onVoiceReplyChange = {this.onVoiceReplyChange}
             onAllowParamsChange = {this.onAllowParamsChange}
+            onQuoteParamsChange = {this.onQuoteParamsChange}
+            onReturnOutputChange = {this.onReturnOutputChange}
             onMcpToolDescriptionChange = {this.onMcpToolDescriptionChange}
             onIconChange = {this.onIconChange}
           />
@@ -581,6 +593,7 @@ class MainInterface extends React.Component {
             editVoiceReply = {this.state.editVoiceReply}
             editAllowParams = {this.state.editAllowParams}
             editQuoteParams = {this.state.editQuoteParams}
+            editReturnOutput = {this.state.editReturnOutput}
             editMcpToolDescription = {this.state.editMcpToolDescription}
             editIcon = {this.state.editIcon}
             editKey = {this.state.editKey}
@@ -592,6 +605,7 @@ class MainInterface extends React.Component {
             onVoiceReplyChange = {this.onVoiceReplyChange}
             onAllowParamsChange = {this.onAllowParamsChange}
             onQuoteParamsChange = {this.onQuoteParamsChange}
+            onReturnOutputChange = {this.onReturnOutputChange}
             onMcpToolDescriptionChange = {this.onMcpToolDescriptionChange}
             onIconChange = {this.onIconChange}
           />

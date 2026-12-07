@@ -1,7 +1,7 @@
 {
   "name": "triggercmdagent",
   "productName": "triggercmdagent",
-  "version": "1.0.64",
+  "version": "1.0.65",
   "description": "TRIGGERcmd Agent",
   "main": "src/main.js",
   "scripts": {

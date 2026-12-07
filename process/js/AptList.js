@@ -29,6 +29,9 @@ class AptList extends React.Component {
     } else {
       params = ''
     }
+    if (String(this.props.singleItem.returnOutput) == 'true') {
+      params += ' [output]';
+    }
     return(
       <li className="pet-item media">
         <div className="media-left">

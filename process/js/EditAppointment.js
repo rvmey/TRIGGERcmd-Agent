@@ -15,6 +15,7 @@ class EditAppointment extends React.Component {
     this.handleVoiceReplyChange = this.handleVoiceReplyChange.bind(this);
     this.handleAllowParamsChange = this.handleAllowParamsChange.bind(this);
     this.handleQuoteParamsChange = this.handleQuoteParamsChange.bind(this);
+    this.handleReturnOutputChange = this.handleReturnOutputChange.bind(this);
     this.handleMcpToolDescriptionChange = this.handleMcpToolDescriptionChange.bind(this);
     this.handleIconChange = this.handleIconChange.bind(this);
     this.toggleAptDisplay = this.toggleAptDisplay.bind(this);
@@ -51,6 +52,7 @@ class EditAppointment extends React.Component {
       voiceReply: this.inputVoiceReply.value,
       allowParams: this.inputAllowParams.value,
       quoteParams: this.inputQuoteParams.value,
+      returnOutput: this.inputReturnOutput.value,
       mcpToolDescription: this.inputMcpToolDescription.value,
       icon: this.props.editIcon || '',
       mykey: this.props.editKey
@@ -92,6 +94,10 @@ class EditAppointment extends React.Component {
     this.props.onQuoteParamsChange(e.target.value);
   }
 
+  handleReturnOutputChange(e) {
+    this.props.onReturnOutputChange(e.target.value);
+  }
+
   handleMcpToolDescriptionChange(e) {
     this.props.onMcpToolDescriptionChange(e.target.value);
   }
@@ -111,6 +117,8 @@ class EditAppointment extends React.Component {
     const voiceReplyvalue = this.props.editVoiceReply || '';
     const allowParamsvalue = this.props.editAllowParams || false;
     const quoteParamsvalue = this.props.editQuoteParams || false;
+    // Older commands.json entries have no returnOutput; show them as false.
+    const returnOutputvalue = String(this.props.editReturnOutput) === 'true' ? 'true' : 'false';
     const mcpToolDescriptionvalue = this.props.editMcpToolDescription || '';
     const iconvalue = this.props.editIcon || '';
     console.log('EditAppointment render - editQuoteParams:', this.props.editQuoteParams, 'quoteParamsvalue:', quoteParamsvalue);    
@@ -183,6 +191,16 @@ class EditAppointment extends React.Component {
                   <input type="text" className="form-control"
                     id="voiceReply"  ref={(ref) => this.inputVoiceReply = ref } placeholder={t('The old Alexa skills and MCP will say this back (optional)')} onChange={this.handleVoiceReplyChange} value={voiceReplyvalue} />
                   <button type="button" className="btn btn-link" onClick={this.voiceReplyInstructions} >{t('How to use Voice/MCP Reply field')}</button>
+                </div>
+              </div>
+              <div className="form-group">
+                <label className="col-sm-3 control-label" htmlFor="returnOutput">{t('Return Output')}</label>
+                <div className="col-sm-9">
+                  <select className="form-control" id="returnOutput"  ref={(ref) => this.inputReturnOutput = ref } onChange={this.handleReturnOutputChange} value={returnOutputvalue} >
+                    <option>false</option>
+                    <option>true</option>
+                  </select>
+                  <small className="text-muted">{t("Optional. Sends the command's output back when it finishes, so AI (MCP) can read it.")}</small>
                 </div>
               </div>
               <div className="form-group">
