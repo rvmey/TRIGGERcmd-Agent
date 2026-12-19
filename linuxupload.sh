@@ -45,7 +45,22 @@ latest="triggercmdagent-1.0.1.x86_64.rpm triggercmdagent_1.0.1_amd64.deb trigger
 # Files named for this version.
 versioned="$rpm_name $deb_name"
 
-cd "$SRC"
+# Work from a local copy, not the NAS.  The uploads take minutes, and if the NAS mount drops during them, aws
+# can't read its working folder and stops partway, leaving packages in the bucket that don't match the
+# published checksums.  Copying first means a NAS problem stops the script before anything is uploaded.
+STAGE="$(pwd)/build/upload"
+rm -rf "$STAGE"
+mkdir -p "$STAGE"
+echo "Copying the files from $SRC to $STAGE"
+for f in $versioned $latest "$headless_name"; do
+  cp "$SRC/$f" "$SRC/$f.sha256" "$STAGE/"
+done
+cp "$SRC/$headless_name.sha256.asc" "$SRC/SHA256SUMS" "$SRC/SHA256SUMS.asc" "$STAGE/"
+cd "$STAGE"
+
+# If an upload fails partway, the bucket can hold packages that don't match its checksum files.
+uploaded=""
+trap 'status=$?; if [ $status -ne 0 ] && [ -n "$uploaded" ]; then echo "Uploading stopped partway, so s3://$TCMD_S3_BUCKET/ may now hold packages that do not match its checksum files.  Fix the problem and run the job again."; fi' EXIT
 
 echo "Checking files against SHA256SUMS and its signature"
 gpg --batch --verify SHA256SUMS.asc SHA256SUMS
@@ -65,12 +80,14 @@ content_type() {
 # public-read: the bucket serves downloads as public objects (CloudFront reads it without an origin access
 # identity), so an object without it returns 403.
 upload() {
-  aws s3 cp "$1" "s3://$TCMD_S3_BUCKET/$1" --only-show-errors --acl public-read \
-    --content-type "$(content_type "$1")" --cache-control "$2"
+  if ! aws s3 cp "$1" "s3://$TCMD_S3_BUCKET/$1" --only-show-errors --acl public-read \
+      --content-type "$(content_type "$1")" --cache-control "$2"; then
+    echo "Uploading $1 failed."
+    exit 1
+  fi
   uploaded="$uploaded $1"
   echo "Uploaded $1"
 }
-uploaded=""
 
 exists_in_bucket() {
   aws s3api head-object --bucket "$TCMD_S3_BUCKET" --key "$1" > /dev/null 2>&1
@@ -137,3 +154,6 @@ if aws cloudfront wait invalidation-completed --distribution-id "$dist" --id "$i
 else
   echo "CloudFront invalidation $invalidation is still running.  The new files are uploaded; CloudFront will serve them once it finishes."
 fi
+
+cd /
+rm -rf "$STAGE"
