@@ -59,18 +59,30 @@ When the agent saves the token itself (without `TCMD_TOKEN_FILE`), it writes `to
 
 By default no command output is sent. A command with `"returnOutput": "true"` sends the last 16 KB of stdout and 8 KB of stderr, after redaction. triggercmd.com deletes run records after 8 months.
 
-## Container example
+## Docker image
+
+`rvmey/triggercmdagent` on Docker Hub (linux/amd64 and linux/arm64) is Ubuntu 24.04 with this package installed. `rvmey/triggercmdagent:<version>` installs `triggercmdagent-headless_<version>_all.deb`, checked against its signed checksum when the image is built. Each image has an SBOM and build provenance attached. To run exactly the image you reviewed, pin it by digest: `rvmey/triggercmdagent@sha256:...`.
+
+The container is configured with these variables, as well as the `TCMD_*` variables above:
+
+| Variable | Effect |
+|---|---|
+| `TOKEN` | Your token. It's saved in the data folder and removed from the environment, so commands don't see it. A mounted file with `TCMD_TOKEN_FILE` is better: the token then stays out of `docker inspect`. |
+| `COMPUTERID` | The computer this container acts as. Without it, and without a `computerid.cfg` saved in a volume, the agent registers a new computer each time the container starts. |
+| `COMMANDS` | The content of `commands.json`, written each time the container starts. |
+
+The container runs as root by default, as earlier images did, with its data in `/root/.TRIGGERcmdData`. To run without root, run it as the image's `agent` user, whose data folder is `/home/agent/.TRIGGERcmdData`:
 
 ```sh
-docker run -d --name tcmd --user 1000:1000 --read-only \
-  --tmpfs /tmp \
+docker run -d --name tcmd --restart unless-stopped \
+  --user agent --read-only --tmpfs /tmp --cap-drop ALL --security-opt no-new-privileges \
   -v tcmd-data:/home/agent/.TRIGGERcmdData \
-  -v /run/secrets/tcmd_token:/run/secrets/tcmd_token:ro \
-  -e HOME=/home/agent \
+  -v /path/to/tcmd_token:/run/secrets/tcmd_token:ro \
   -e TCMD_TOKEN_FILE=/run/secrets/tcmd_token \
   -e TCMD_COMPUTER_NAME=build-runner-1 \
   -e TCMD_NO_DEFAULT_COMMANDS=1 -e TCMD_NO_PARAMS=1 -e TCMD_NO_OUTPUT_LOG=1 \
-  <image with the package installed> triggercmdagent
+  -e COMMANDS='[{"trigger":"Status","command":"uptime","ground":"foreground","allowParams":"false"}]' \
+  rvmey/triggercmdagent:<version>
 ```
 
-`~/.TRIGGERcmdData` must be writable: the agent keeps `commands.json`, a backup of it, and `computerid.cfg` there. Provide your command list as `commands.json` in that folder before the first start.
+The data folder must be writable, so keep it in a volume: the agent keeps `commands.json`, a backup of it, and `computerid.cfg` there. Commands run as the container's user, inside the container, so install anything they need in an image built on this one.

@@ -137,6 +137,18 @@ pipeline {
             }
         }
 
+        // Publishes the headless agent image (linux/amd64 and linux/arm64) to Docker Hub.  The "dockerhub"
+        // credential is a username with a Docker Hub access token as its password.
+        stage('publish docker image') {
+            steps {
+                withCredentials([usernamePassword(credentialsId: 'dockerhub',
+                                                  usernameVariable: 'DOCKERHUB_USER',
+                                                  passwordVariable: 'DOCKERHUB_TOKEN')]) {
+                    sh 'sh ./dockerpublish.sh'
+                }
+            }
+        }
+
         stage('cleanup') {
             agent {
                 docker {

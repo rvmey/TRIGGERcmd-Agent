@@ -13,3 +13,4 @@ app/js/*
 CodeSigningCert.pfx
 build/*
 linuxupload-stage/
+dockerpublish-stage/

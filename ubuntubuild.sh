@@ -35,6 +35,8 @@ done
 (
   cd "$HEADLESS"
   npm ci --omit=dev --ignore-scripts
-  node-deb --install-strategy copy -- src/
+  # --no-default-package-dependencies: depend only on what rpipackage.json lists (nodejs).  By default
+  # node-deb also adds sudo, which the agent doesn't use.
+  node-deb --install-strategy copy --no-default-package-dependencies -- src/
 )
 cp "$HEADLESS"/triggercmdagent_*_all.deb .
