@@ -275,7 +275,7 @@ function tokenFileAgent(daemoninstall) {
     }
     console.log('Registering this computer.');
     reuseOrCreateComputer(tokenFromFile, useridFromFile, null, function (computerid) {
-      if (computerid == 'MustSubscribe') {
+      if (!computerid || computerid == 'MustSubscribe') {
         process.exitCode = 1;
         return;
       }
@@ -301,7 +301,7 @@ function consoleLogin(daemoninstall) {
     token = token.trim();
     tokenLogin(token, function (token) {
       reuseOrCreateComputer(token,useridFromFile,null, function (computerid) {
-        if ((!daemoninstall) && (computerid != 'MustSubscribe')) {
+        if ((!daemoninstall) && computerid && (computerid != 'MustSubscribe')) {
           foreground(token,useridFromFile,computerid);
         }
       });
@@ -504,6 +504,9 @@ function createComputer(token,userid,computer_name,callback) {
         callback('MustSubscribe');
       } else {
         console.log('Login failed while trying to create a computer.');
+        if (typeof callback === "function") {
+          callback(null);
+        }
       }
     }
   })

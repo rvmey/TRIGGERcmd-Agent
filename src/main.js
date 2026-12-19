@@ -547,7 +547,7 @@ function handleSubmission() {
             agent.reuseOrCreateComputer(token,null, computername, function (computerid) {
               if (computerid == 'MustSubscribe') {
                 mainWindow.loadURL(`file://${__dirname}/html/${i18n.t('en')}/subscribefirst.html`);
-              } else {
+              } else if (computerid) {
                 agent.foreground(token,null,computerid);
                 startTrayIcon();
                 mainWindow.hide();
