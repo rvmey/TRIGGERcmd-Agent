@@ -26,6 +26,10 @@ pipeline {
                         echo "TCMD_S3_BUCKET is not set.  Set it to the agents bucket name in the job's variables."
                         exit 1
                     fi
+                    if [ -z "${TCMD_CLOUDFRONT_ID:-}" ]; then
+                        echo "TCMD_CLOUDFRONT_ID is not set.  Set it to the agents CloudFront distribution ID in the job's variables."
+                        exit 1
+                    fi
                 '''
             }
         }
@@ -130,7 +134,8 @@ pipeline {
             }
         }
 
-        // TCMD_S3_BUCKET is a job variable naming the agents bucket, e.g. triggercmdagents.
+        // TCMD_S3_BUCKET and TCMD_CLOUDFRONT_ID are job variables naming the agents bucket (triggercmdagents)
+        // and the CloudFront distribution in front of it (E19731ENLC3181).
         stage('upload to S3') {
             steps {
                 sh 'sh ./linuxupload.sh'
