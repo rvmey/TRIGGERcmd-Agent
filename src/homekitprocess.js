@@ -17,6 +17,7 @@ if (!configPath || !datafilePath) {
 const fs       = require('fs');
 const path     = require('path');
 const cp       = require('child_process');
+const { allowsParams } = require('./cmdflags');
 
 // When running under ELECTRON_RUN_AS_NODE=1, Electron's patched module loader
 // doesn't resolve node_modules via parent-directory traversal the same way
@@ -95,9 +96,9 @@ function executeCommand(cmdobj, isOn, parameterOverride) {
   var theCommand;
   if (!isOn && cmdobj.offCommand) {
     theCommand = cmdobj.offCommand;
-  } else if (parameterOverride !== undefined && parameterOverride !== null && cmdobj.allowParams) {
+  } else if (parameterOverride !== undefined && parameterOverride !== null && allowsParams(cmdobj)) {
     theCommand = cmdobj.command + ' ' + parameterOverride;
-  } else if (cmdobj.allowParams) {
+  } else if (allowsParams(cmdobj)) {
     theCommand = cmdobj.command + ' ' + (isOn ? 'on' : 'off');
   } else {
     theCommand = cmdobj.command;
@@ -160,7 +161,7 @@ function buildAccessory(cmdobj, computerName) {
         if (!isOn) {
           clearPendingOnTimer();
           executeCommand(cmdobj, false);
-        } else if (cmdobj.allowParams) {
+        } else if (allowsParams(cmdobj)) {
           if (isOnSuppressed()) {
             clearPendingOnTimer();
           } else {
@@ -181,7 +182,7 @@ function buildAccessory(cmdobj, computerName) {
     .getCharacteristic(Characteristic.Brightness)
     .onGet(() => defaultState.brightness)
     .onSet(function (value) {
-      if (cmdobj.ground == ground && cmdobj.allowParams) {
+      if (cmdobj.ground == ground && allowsParams(cmdobj)) {
         clearPendingOnTimer();
         suppressOnFor(1500);
         executeCommand(cmdobj, true, Number(value));

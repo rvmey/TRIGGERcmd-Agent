@@ -80,7 +80,7 @@ class HomeKitBridge {
     const dest      = path.resolve(this.configPath);
 
     if (!fs.existsSync(datapath)) {
-      fs.mkdirSync(datapath);
+      fs.mkdirSync(datapath, { mode: 0o700 });  // the data folder holds the token
     }
 
     if (!fs.existsSync(dest)) {

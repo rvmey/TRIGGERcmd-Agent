@@ -5,7 +5,8 @@ if [ $# -eq 0 ] ; then
     exit 1
 fi
 
-TCMD_TOKEN=$(cat ~/.TRIGGERcmdData/token.tkn)
+# The agent's token, from TCMD_TOKEN_FILE if the agent was started with one.
+TCMD_TOKEN=$(cat "${TCMD_TOKEN_FILE:-$HOME/.TRIGGERcmdData/token.tkn}")
 
 # --form-string sends each value as-is.  With -F, a result starting with @ or < would upload a file.
 # TCMD_RUN_ID ties the result to the run that produced it.

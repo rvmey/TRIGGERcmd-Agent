@@ -2,7 +2,8 @@ const fs = require('fs');
 const path = require('path');
 const WebSocket = require('ws');
 var cp = require('child_process');
-const request = require('request'); // Ensure you have installed the request module
+const request = require('./http').httpRequest;
+const { allowsParams } = require('./cmdflags');
 
 function triggerToCmdObj(cmds, trigger) {
     for(var i = 0; i < cmds.length; i++)
@@ -29,7 +30,9 @@ function getComputerNameById(data, id) {
 }
 
 function fetchComputerData(computerId, token) {
-  const url = `https://triggercmd.com/api/computer/list?computer_id=${computerId}&token=${token}`;
+  // www: the HTTP client doesn't follow redirects.  The token goes in a header, not the URL, so it
+  // stays out of server and proxy logs.
+  const url = `https://www.triggercmd.com/api/computer/list?computer_id=${encodeURIComponent(computerId)}`;
 
   return new Promise((resolve, reject) => {
     request(
@@ -37,7 +40,8 @@ function fetchComputerData(computerId, token) {
         url: url,
         method: 'GET',
         headers: {
-          'Content-Type': 'application/json',
+          'User-Agent': 'TRIGGERcmd/0.1.0',
+          'Authorization': 'Bearer ' + token,
         },
       },
       (error, response, body) => {
@@ -217,7 +221,7 @@ class HomeAssistantWebSocket {
                     params = "off"
                 }
 
-                if (cmdobj.allowParams && params) {
+                if (allowsParams(cmdobj) && params) {
                     if (cmdobj.offCommand && (params.trim() == 'off')) {
                     var theCommand = cmdobj.offCommand;
                     } else if (cmdobj.offCommand && (params.trim() == 'on')) {

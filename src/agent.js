@@ -62,7 +62,12 @@ module.exports = {
 var socketIOClient = require('socket.io-client');
 var sailsIOClient = require('sails.io.js');
 var cp = require('child_process');
-var request = require('request');
+var request = require('./http').httpRequest;
+var cmdflags = require('./cmdflags');
+var isTrue = cmdflags.isTrue;
+var allowsParams = cmdflags.allowsParams;
+var redactor = require('./redact');
+var redact = redactor.redact;
 var fs = require('fs');
 var path = require('path');
 // var argv = require('minimist')(process.argv.slice(2));
@@ -121,7 +126,8 @@ function initFiles(backgrounddpath, callback) {
     datapath = path.resolve(homedir, ".TRIGGERcmdData");
   }
   if (!fs.existsSync(datapath)){
-      fs.mkdirSync(datapath);
+      // Only the owner can read the data folder: it holds the token.
+      fs.mkdirSync(datapath, {mode: 0o700});
   }
 
   examplefile = 'linuxcommands.json';
@@ -145,7 +151,13 @@ function initFiles(backgrounddpath, callback) {
   cmdfile = "commands.json"
   datafile = path.resolve(datapath, cmdfile);
   if (!fs.existsSync(datafile)) {
-    fs.createReadStream(examplefile).pipe(fs.createWriteStream(datafile));
+    if (process.env.TCMD_NO_DEFAULT_COMMANDS === '1') {
+      // Start with no commands: only commands someone adds to commands.json can run.
+      fs.writeFileSync(datafile, '[]\n');
+    } else {
+      // Copied synchronously: a command sync can read commands.json right after this returns.
+      fs.copyFileSync(examplefile, datafile);
+    }
   }
 
   // haconfig = "home_assistant_config.json"
@@ -161,14 +173,15 @@ function initFiles(backgrounddpath, callback) {
   }  
   var resultscripttarget = path.resolve(datapath, resultscript);
   if (!fs.existsSync(resultscripttarget)) {
-    fs.createReadStream(resultscript).pipe(fs.createWriteStream(resultscripttarget));
+    fs.copyFileSync(resultscript, resultscripttarget);
   }
 
   onlineexamplefile = path.resolve(datapath, 'onlineexamples.json');
   tokenfile = path.resolve(datapath, 'token.tkn');
   useridfile = path.resolve(datapath, 'userid.cfg');
   computeridfile = path.resolve(datapath, 'computerid.cfg');
-  tokenFromFile = readMyFile(tokenfile);
+  restrictTokenFile();
+  tokenFromFile = readToken();
   computeridFromFile = readMyFile(computeridfile);
   useridFromFile = readMyFile(useridfile);
   callback(tokenfile, computeridfile, datafile, datapath);
@@ -204,7 +217,9 @@ if (process.argv[2] == "--console") {
 function consoleagent(daemoninstall) {
   console.log('Daemon install: ' + daemoninstall);
   initFiles(false, function (tfile, cidfile, dfile, dpath) {
-    if (!tokenFromFile) {
+    if (tokenFileMode()) {
+      tokenFileAgent(daemoninstall);
+    } else if (!tokenFromFile) {
       console.log('No token exists.  Login to request one.');
       consoleLogin(daemoninstall);
     } else {
@@ -220,6 +235,54 @@ function consoleagent(daemoninstall) {
         }
       });
     }
+  });
+}
+
+// TCMD_TOKEN_FILE names a file holding the token, such as a mounted container secret.  The agent reads the
+// token from it, never writes it, and never prompts: it registers this computer on its own the first time,
+// and exits with an error if the token is missing or the server rejects it.
+function tokenFileMode() {
+  return !!process.env.TCMD_TOKEN_FILE;
+}
+
+function readToken() {
+  if (!tokenFileMode()) {
+    return readMyFile(tokenfile);
+  }
+  var token = readMyFile(process.env.TCMD_TOKEN_FILE);
+  token = token ? token.trim() : '';
+  return token || null;
+}
+
+function tokenFileAgent(daemoninstall) {
+  if (!tokenFromFile) {
+    console.log('TCMD_TOKEN_FILE is set, but no token could be read from ' + process.env.TCMD_TOKEN_FILE + '.');
+    process.exitCode = 1;
+    return;
+  }
+  console.log('Logging in with the token from TCMD_TOKEN_FILE.');
+  computerExists(tokenFromFile, computeridFromFile, function (exists, rejected) {
+    if (exists) {
+      if (!daemoninstall) {
+        foreground(tokenFromFile, useridFromFile, computeridFromFile);
+      }
+      return;
+    }
+    if (rejected) {
+      console.log('The server rejected the token in TCMD_TOKEN_FILE.  Replace it with a new token.');
+      process.exitCode = 1;
+      return;
+    }
+    console.log('Registering this computer.');
+    reuseOrCreateComputer(tokenFromFile, useridFromFile, null, function (computerid) {
+      if (computerid == 'MustSubscribe') {
+        process.exitCode = 1;
+        return;
+      }
+      if (!daemoninstall) {
+        foreground(tokenFromFile, useridFromFile, computerid);
+      }
+    });
   });
 }
 
@@ -271,8 +334,10 @@ function fetchexamples() {
   })
 }
 
+// Calls cb(exists, rejected).  rejected is true when the server refused the token.
 function computerExists(token,computerid,cb) {
-  if(computerid == "") {
+  // No computerid.cfg yet reads as null.
+  if(!computerid || !String(computerid).trim()) {
     console.log("No computer ID.");
     computeridFromFile = null;
     cb(false);
@@ -310,7 +375,7 @@ function computerExists(token,computerid,cb) {
         try { reason = JSON.parse(body).err || ''; } catch (e) {}
         console.log('Saved token was rejected by the server (HTTP 401' + (reason ? ': ' + reason : '') + ').  Login with a new token.');
         loggedNoInternet = false;
-        cb(false);
+        cb(false, true);
       } else {
         if(!loggedNoInternet) {
           console.log('Error while checking whether computer exists in your account.');
@@ -416,7 +481,8 @@ function getToken(email,password,callback) {
 function createComputer(token,userid,computer_name,callback) {
   // console.log('ran createComputer');
   // Configure the request
-  var computername = computer_name || os.hostname();
+  // TCMD_COMPUTER_NAME names the computer when it isn't given, e.g. in a container whose hostname is random.
+  var computername = computer_name || process.env.TCMD_COMPUTER_NAME || os.hostname();
 
   headers.Authorization = 'Bearer ' + token;
   options.headers = headers;
@@ -433,7 +499,7 @@ function createComputer(token,userid,computer_name,callback) {
         callback(computerid);
       }
     } else {
-      if (response.statusCode == 403) {
+      if (response && response.statusCode == 403) {
         console.log('You must subscribe before adding another computer.');
         callback('MustSubscribe');
       } else {
@@ -564,30 +630,15 @@ function finishSync(syncId) {
 }
 
 function cmdMatches(onlinecmd, localcmd) {
-  var localallowParams = false;
-
-  var _arr = [1, "1", true, "true"];
-  for (var _i = 0; _i < _arr.length; _i++) {
-    var value = _arr[_i];
-    if (localcmd.allowParams == value) {
-      localallowParams = true;
-    }
-  }
-
   return onlinecmd.name == localcmd.trigger &&
       onlinecmd.voice == localcmd.voice &&
       onlinecmd.voiceReply == localcmd.voiceReply &&
       onlinecmd.mcpToolDescription == localcmd.mcpToolDescription &&
-      Boolean(onlinecmd.allowParams) == localallowParams &&
+      Boolean(onlinecmd.allowParams) == isTrue(localcmd.allowParams) &&
       // Servers without returnOutput don't return it.  Comparing then would re-add the command every sync.
       // isTrue, not Boolean: a server that stores unknown fields as sent would return the string "false".
       (onlinecmd.returnOutput === undefined || isTrue(onlinecmd.returnOutput) == isTrue(localcmd.returnOutput)) &&
       (onlinecmd.icon || '') == (localcmd.icon || '');
-}
-
-// commands.json stores the UI's true/false choices as strings.
-function isTrue(value) {
-  return value === true || value === 'true';
 }
 
 // Decide which online commands to delete and which local commands to add.
@@ -809,6 +860,11 @@ function addCmd(trigger,voice,voiceReply,allowParams,mcpToolDescription,icon,ret
 // only the last OUTPUT_TAIL_BYTES of each stream are held in memory.
 var OUTPUT_TAIL_BYTES = 64 * 1024;
 
+// TCMD_NO_OUTPUT_LOG=1 keeps command lines, parameters and command output out of the agent's own log.
+function noOutputLog() {
+  return process.env.TCMD_NO_OUTPUT_LOG === '1';
+}
+
 function tailBuffer(maxBytes) {
   var chunks = [];
   var size = 0;
@@ -848,6 +904,8 @@ function triggerToCmdObj(cmds, trigger) {
 }
 
 function startSocket(token,computerid) {
+  redactor.load();  // report a bad TCMD_REDACT_FILE at startup, not at the first command
+
   var io = sailsIOClient(socketIOClient);
   io.sails.reconnection = true;
   io.sails.url = urlprefix;
@@ -869,7 +927,13 @@ function startSocket(token,computerid) {
         var runId = (typeof event.runId === 'string' && /^[a-f0-9]{24}$/i.test(event.runId)) ? event.runId : null;
 
         console.log("triggercmd.com data:");
-        console.log(event);
+        if (noOutputLog() && event && event.params !== undefined) {
+          var loggedEvent = Object.assign({}, event);
+          loggedEvent.params = '[not logged]';
+          console.log(loggedEvent);
+        } else {
+          console.log(event);
+        }
         var commands = JSON.parse(fs.readFileSync(datafile));
         var cmdobj = triggerToCmdObj(commands,trigger);
         if (cmdobj && cmdobj.ground == ground) {
@@ -892,7 +956,13 @@ function startSocket(token,computerid) {
             }
             var returnOutput = isTrue(cmdobj.returnOutput);
 
-            if (cmdobj.allowParams && params) {
+            if (params && !allowsParams(cmdobj)) {
+              console.log('Ignored parameters for ' + trigger + ': parameters are not allowed.');
+              params = null;
+            }
+
+            if (params) {
+              params = String(params);
               if (cmdobj.offCommand && (params.trim().toLowerCase() == 'off')) {
                 var theCommand = cmdobj.offCommand;
               } else if (cmdobj.offCommand && (params.trim().toLowerCase() == 'on')) {
@@ -907,7 +977,11 @@ function startSocket(token,computerid) {
               var theCommand = cmdobj.command;
             }
   
-            console.log('Running trigger: ' + trigger + '  Command: ' + theCommand);
+            if (noOutputLog()) {
+              console.log('Running trigger: ' + trigger + (params ? '  (with parameters)' : ''));
+            } else {
+              console.log('Running trigger: ' + trigger + '  Command: ' + redact(theCommand, [token]));
+            }
             
             // Report that command started immediately
             reportBack(token,computerid,cmdid,"Command ran",runId);
@@ -951,8 +1025,10 @@ function startSocket(token,computerid) {
               finished = true;
               var stdoutText = stdoutTail.text();
               var stderrText = stderrTail.text();
-              console.log('stdout:', stdoutText);
-              console.log('stderr:', stderrText);
+              if (!noOutputLog()) {
+                console.log('stdout:', redact(stdoutText, [token]));
+                console.log('stderr:', redact(stderrText, [token]));
+              }
 
               // stdout is the result.  stderr goes separately, so warnings and errors reach the caller
               // without ending up in voice replies.
@@ -1032,13 +1108,14 @@ function tailText(text, maxBytes) {
 // socket the agent already has open, or over HTTP if the socket isn't connected or the socket request
 // fails.  Calls done when finished.
 function sendResult(io, token, computerid, cmdid, runId, output, errorOutput, exitCode, done) {
+  // Redact before trimming to size, so a cut can't split a match and leave part of it.
   var data = {
     computer_id: computerid,
     command_id: cmdid,
-    result: tailText(String(output || '').replace(/\s+$/, ''), RESULT_MAX_BYTES),
+    result: tailText(redact(output, [token]).replace(/\s+$/, ''), RESULT_MAX_BYTES),
     exit_code: String(exitCode)
   };
-  var stderr = String(errorOutput || '').replace(/\s+$/, '');
+  var stderr = redact(errorOutput, [token]).replace(/\s+$/, '');
   if (stderr) {
     data.stderr = tailText(stderr, STDERR_MAX_BYTES);
   }
@@ -1128,16 +1205,34 @@ function watchForCmdUpdates(token,userid,computerid) {
 }
 
 
+// The token gives access to the whole account, so only its owner may read the file.  mode applies only
+// when writeFile creates the file, so chmod covers a file that already existed.
 function writeNewTokenToFile(token) {
-  fs.writeFile(tokenfile, token, function(err) {
+  if (tokenFileMode()) {
+    console.log('Using the token from TCMD_TOKEN_FILE, so not saving a token.');
+    return;
+  }
+  fs.writeFile(tokenfile, token, {mode: 0o600}, function(err) {
       if(err) {
           return console.log(err);
       }
-      // if (typeof callback === "function") {
-      //  callback();
-      // }
+      restrictTokenFile();
       console.log("Token saved for next time.");
   });
+}
+
+// Windows ignores these modes, and a read-only mounted token file can't be changed, so errors are ignored.
+function restrictTokenFile() {
+  if (process.platform === 'win32' || tokenFileMode()) {
+    return;
+  }
+  try {
+    if (fs.existsSync(tokenfile) && (fs.statSync(tokenfile).mode & 0o077)) {
+      fs.chmodSync(tokenfile, 0o600);
+    }
+  } catch (e) {
+    console.log('Could not restrict permissions on ' + tokenfile + ': ' + e.message);
+  }
 }
 
 function writeNewUserIDToFile(userid) {
