@@ -17,7 +17,7 @@ https://agents.triggercmd.com/triggercmdagent-headless_<version>_all.deb.sha256
 sha256sum -c triggercmdagent-headless_<version>_all.deb.sha256
 ```
 
-Each checksum file is signed with the TRIGGERcmd release key (`.asc` next to it; `SHA256SUMS.asc` for `SHA256SUMS`). Import the public key, then check the signature:
+Each checksum file is signed with the TRIGGERcmd release key (`.asc` next to it; `SHA256SUMS.asc` for `SHA256SUMS`). Import the public key from https://agents.triggercmd.com/triggercmd-release-key.asc after checking that its fingerprint matches the one in the [README](README.md#linux-release-signing-key), then check the signature:
 
 ```sh
 gpg --verify triggercmdagent-headless_<version>_all.deb.sha256.asc triggercmdagent-headless_<version>_all.deb.sha256

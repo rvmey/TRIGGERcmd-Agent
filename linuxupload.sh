@@ -56,8 +56,10 @@ content_type() {
 }
 
 # upload <file> <cache-control>
+# public-read: the bucket serves downloads as public objects (CloudFront reads it without an origin access
+# identity), so an object without it returns 403.
 upload() {
-  aws s3 cp "$1" "s3://$TCMD_S3_BUCKET/$1" --only-show-errors \
+  aws s3 cp "$1" "s3://$TCMD_S3_BUCKET/$1" --only-show-errors --acl public-read \
     --content-type "$(content_type "$1")" --cache-control "$2"
   echo "Uploaded $1"
 }
