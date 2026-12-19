@@ -55,11 +55,16 @@ cleanup() {
 trap cleanup EXIT
 
 docker buildx version > /dev/null 2>&1 || { echo "Docker buildx is not installed (package docker-buildx-plugin)."; exit 1; }
-docker buildx create --name "$builder" --driver docker-container > /dev/null
-docker buildx inspect "$builder" --bootstrap > builder.txt
-if ! grep -q 'linux/arm64' builder.txt; then
-  echo "The buildx builder can't build linux/arm64.  Install QEMU emulation on this host (it stays set up after reboots):"
+# Start the builder first, then ask what it supports: the platform list is only complete once it's running.
+docker buildx create --name "$builder" --driver docker-container --bootstrap > /dev/null
+docker buildx inspect "$builder" > builder.txt
+if ! grep -i '^platforms:' builder.txt | grep -q 'linux/arm64'; then
+  echo "The buildx builder can't build linux/arm64.  It reports:"
+  grep -i '^platforms:' builder.txt || cat builder.txt
+  echo "Check that QEMU emulation works on this host (the handler needs the F flag):"
   echo "  sudo apt install qemu-user-static binfmt-support"
+  echo "  cat /proc/sys/fs/binfmt_misc/qemu-aarch64"
+  echo "  docker run --rm --platform linux/arm64 alpine uname -m    # should print aarch64"
   exit 1
 fi
 
