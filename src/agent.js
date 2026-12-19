@@ -1183,27 +1183,30 @@ function cmdFileUpdated() {
   // }, 500);
 }
 
-/*  Replaced to handle smart quote on macs
-function watchForCmdUpdates(token,userid,computerid) {
-  var chokidar = require('chokidar');
-
-  // One-liner for current directory, ignores .dotfiles
-  chokidar.watch(datafile, {ignoreInitial: true}).on('change', function(event, path) {
-    console.log(event, path);
-    updateCmds(token,userid,computerid,false);
-  });
-} */
+// One watcher for the life of the process.  It must not be closed and recreated on each change: when
+// commands.json is replaced rather than rewritten (sed -i, an editor's atomic save, the restore in
+// updateCmds), chokidar on Linux and macOS re-watches the new file after emitting 'change'.  If the
+// watcher was closed inside that event, the re-watch left a watch on the deleted file, later watchers
+// reused it, and edits stopped syncing after the second replacement.
+var cmdFileWatcher = null;
+var cmdWatchArgs = null;
 
 function watchForCmdUpdates(token,userid,computerid) {
+  cmdWatchArgs = {token: token, userid: userid, computerid: computerid};
+  if (cmdFileWatcher) {
+    return;
+  }
   var chokidar = require('chokidar');
-  var watcher = chokidar.watch(datafile, {ignoreInitial: true}).on('change', function(event, path) {    
-      watcher.close();      
-      var timewait=0;
-      if (ground == 'background') { timewait = 1000}
-      setTimeout(function () {            
-        updateCmds(token,userid,computerid,false);
-        watchForCmdUpdates(token,userid,computerid);
-      }, timewait);               
+  cmdFileWatcher = chokidar.watch(datafile, {ignoreInitial: true}).on('all', function(event) {
+    // 'add' covers a file that was deleted and then written again.
+    if (event != 'change' && event != 'add') {
+      return;
+    }
+    // Both agents watch the file.  The background one waits so they don't sync at the same moment.
+    var timewait = (ground == 'background') ? 1000 : 0;
+    setTimeout(function () {
+      updateCmds(cmdWatchArgs.token,cmdWatchArgs.userid,cmdWatchArgs.computerid,false);
+    }, timewait);
   });
 }
 
