@@ -6,11 +6,16 @@
 #   TCMD_S3_BUCKET   the bucket name, e.g. triggercmdagents (required)
 #   TCMD_GPG_KEY_ID  the release signing key; its public key is uploaded as triggercmd-release-key.asc
 #   TCMD_PACKAGE_DIR where the files are (default /mnt/nas/TriggerCMD)
+#   TCMD_CLOUDFRONT_ID the CloudFront distribution in front of the bucket (default: found from the bucket)
 #
 # Before uploading, it checks every file against SHA256SUMS and checks the signature, so it never publishes
 # a file whose hash or signature doesn't match.  It uploads the packages first and the checksum files last,
 # so a published checksum never names a file that isn't there yet.  A versioned headless package that is
-# already in the bucket is never replaced.
+# already in the bucket is never replaced.  Afterwards it checks that every uploaded file can be downloaded
+# anonymously, and clears CloudFront's cached copies of the files whose names are reused by every build.
+#
+# The AWS credentials need s3:PutObject, s3:PutObjectAcl and s3:GetObject on the bucket, plus
+# cloudfront:ListDistributions and cloudfront:CreateInvalidation.
 set -eu
 
 # Jenkins' sh step doesn't read ~/.bash_profile, which is bash-only, so add the folders it puts on PATH,
@@ -18,6 +23,7 @@ set -eu
 PATH="$PATH:/usr/local/bin:$HOME/bin:$HOME/.local/bin"
 export PATH
 command -v aws > /dev/null || { echo "The AWS CLI (aws) was not found on PATH: $PATH"; exit 1; }
+command -v curl > /dev/null || { echo "curl was not found on PATH: $PATH"; exit 1; }
 
 : "${TCMD_S3_BUCKET:?Set TCMD_S3_BUCKET to the bucket name, for example triggercmdagents}"
 : "${TCMD_GPG_KEY_ID:?Set TCMD_GPG_KEY_ID to the release signing key}"
@@ -61,8 +67,10 @@ content_type() {
 upload() {
   aws s3 cp "$1" "s3://$TCMD_S3_BUCKET/$1" --only-show-errors --acl public-read \
     --content-type "$(content_type "$1")" --cache-control "$2"
+  uploaded="$uploaded $1"
   echo "Uploaded $1"
 }
+uploaded=""
 
 exists_in_bucket() {
   aws s3api head-object --bucket "$TCMD_S3_BUCKET" --key "$1" > /dev/null 2>&1
@@ -100,3 +108,32 @@ upload SHA256SUMS "no-cache"
 upload SHA256SUMS.asc "no-cache"
 
 echo "Uploaded the Linux packages to s3://$TCMD_S3_BUCKET/"
+
+# Every uploaded file must be downloadable without credentials, or downloads fail with 403.
+echo "Checking that the uploaded files are public"
+not_public=""
+for f in $uploaded; do
+  if ! curl -fsS -o /dev/null -r 0-0 "https://$TCMD_S3_BUCKET.s3.amazonaws.com/$f" 2> /dev/null; then
+    not_public="$not_public $f"
+  fi
+done
+if [ -n "$not_public" ]; then
+  echo "These files can't be downloaded anonymously:$not_public"
+  exit 1
+fi
+
+# CloudFront keeps cached copies of files whose names are reused by every build, so without this it would
+# serve an old package next to a new SHA256SUMS.  Each wildcard path counts as one invalidation path.
+dist=${TCMD_CLOUDFRONT_ID:-$(aws cloudfront list-distributions --output text \
+  --query "DistributionList.Items[?length(Origins.Items[?starts_with(DomainName, '$TCMD_S3_BUCKET.s3')]) > \`0\`].Id")}
+case "$dist" in
+  ""|None|*[!A-Z0-9]*) echo "No single CloudFront distribution found for $TCMD_S3_BUCKET (got: $dist).  Set TCMD_CLOUDFRONT_ID."; exit 1 ;;
+esac
+invalidation=$(aws cloudfront create-invalidation --distribution-id "$dist" --output text --query Invalidation.Id \
+  --paths "/triggercmdagent_1.0.1_*" "/triggercmdagent-1.0.1*" "/SHA256SUMS*" "/triggercmd-release-key.asc")
+echo "Started CloudFront invalidation $invalidation on $dist"
+if aws cloudfront wait invalidation-completed --distribution-id "$dist" --id "$invalidation"; then
+  echo "CloudFront invalidation $invalidation completed"
+else
+  echo "CloudFront invalidation $invalidation is still running.  The new files are uploaded; CloudFront will serve them once it finishes."
+fi
