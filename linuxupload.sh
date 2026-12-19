@@ -45,10 +45,13 @@ latest="triggercmdagent-1.0.1.x86_64.rpm triggercmdagent_1.0.1_amd64.deb trigger
 # Files named for this version.
 versioned="$rpm_name $deb_name"
 
-# Work from a local copy, not the NAS.  The uploads take minutes, and if the NAS mount drops during them, aws
-# can't read its working folder and stops partway, leaving packages in the bucket that don't match the
-# published checksums.  Copying first means a NAS problem stops the script before anything is uploaded.
-STAGE="$(pwd)/build/upload"
+# Work from a local copy, not the NAS.  aws on the Jenkins host is a snap, and the snap launcher can fail to
+# open a working folder on a network mount ("cannot open path of the current working directory"), which
+# stopped an earlier run partway and left packages in the bucket that didn't match the published checksums.
+# Copying first also means a NAS problem stops the script before anything is uploaded.
+# The copy goes in the workspace itself, not build/: the Docker build stage runs as root and creates build/,
+# so the jenkins user can't write in it.
+STAGE="$(pwd)/linuxupload-stage"
 rm -rf "$STAGE"
 mkdir -p "$STAGE"
 echo "Copying the files from $SRC to $STAGE"

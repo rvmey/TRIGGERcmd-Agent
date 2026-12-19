@@ -12,3 +12,4 @@ package.json
 app/js/*
 CodeSigningCert.pfx
 build/*
+linuxupload-stage/
